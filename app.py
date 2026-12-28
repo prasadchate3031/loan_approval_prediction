@@ -138,7 +138,7 @@ st.markdown(
 
 
 def _resolve_model_path() -> str:
-    base_dir = os.path.dirname(__file__)
+    base_dir = os.path.dirname(os.path.abspath(__file__))
     for candidate in ("decision.pkl", "decision_2.pkl"):
         path = os.path.join(base_dir, candidate)
         if os.path.exists(path):
@@ -152,26 +152,20 @@ def load_model():
     if not os.path.exists(model_path):
         return None, f"Model file not found at {model_path}"
 
-    # Try joblib first if available, then standard pickle
-    loaders = []
+    errors = []
+    try:
+        with open(model_path, "rb") as f:
+            return pickle.load(f), None
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"pickle failed: {type(exc).__name__}: {exc}")
+
     if joblib is not None:
-        loaders.append(("joblib", lambda p: joblib.load(p)))
-
-    def _pickle_load(p):
-        with open(p, "rb") as f:
-            return pickle.load(f)
-
-    loaders.append(("pickle", _pickle_load))
-
-    last_error = None
-    for name, loader in loaders:
         try:
-            loaded = loader(model_path)
-            return loaded, None
+            return joblib.load(model_path), None
         except Exception as exc:  # noqa: BLE001
-            last_error = f"{name} failed: {type(exc).__name__}: {exc}"
+            errors.append(f"joblib failed: {type(exc).__name__}: {exc}")
 
-    return None, last_error
+    return None, "\n".join(errors)
 
 
 model, load_error = load_model()
@@ -181,7 +175,7 @@ st.markdown(
     <div class="hero-card">
         <h1 class="hero-title">Loan Approval Predictor</h1>
         <p class="hero-sub">Interactive inference using <code>decision.pkl</code> (DecisionTreeClassifier).</p>
-        <span class="badge">Runtime scikit-learn {sklearn.__version__} • NumPy {np.__version__}</span>
+        <span class="badge">Runtime scikit-learn {sklearn.__version__} • NumPy {np.__version__} • Expected 1.6.1</span>
     </div>
     """,
     unsafe_allow_html=True,
@@ -190,10 +184,11 @@ st.markdown(
 if load_error or model is None:
     st.error("Could not load `decision.pkl` due to a serialization/version mismatch.")
     st.code(load_error or "Unknown load error", language="text")
-    st.info(
-        "Fix: Ensure `requirements.txt` pins `scikit-learn==1.6.1` and `numpy==2.1.3` (matching `_sklearn_version: 1.6.1`), "
-        "then click **Manage app -> Clear cache / Reboot app** in Streamlit Cloud."
-    )
+    if sklearn.__version__ != "1.6.1":
+        st.warning(
+            f"Detected `scikit-learn=={sklearn.__version__}`, but `decision.pkl` was pickled with `1.6.1`. "
+            "Streamlit Cloud ignored or cached an older dependency build."
+        )
     st.stop()
 
 with st.form("loan_form"):
