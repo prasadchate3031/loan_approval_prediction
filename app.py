@@ -1,6 +1,6 @@
 import pickle
+import warnings
 from pathlib import Path
-import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -11,7 +11,6 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Custom CSS for clean cards, gradient header, and button/result animations
 st.markdown(
     """
     <style>
@@ -23,16 +22,8 @@ st.markdown(
             margin-bottom: 1.5rem;
             box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15);
         }
-        .main-header h1 {
-            margin: 0;
-            font-size: 2rem;
-            font-weight: 700;
-        }
-        .main-header p {
-            margin: 0.4rem 0 0;
-            opacity: 0.9;
-            font-size: 1rem;
-        }
+        .main-header h1 { margin: 0; font-size: 2rem; font-weight: 700; }
+        .main-header p { margin: 0.4rem 0 0; opacity: 0.9; font-size: 1rem; }
         @keyframes popIn {
             0% { transform: scale(0.94); opacity: 0; }
             70% { transform: scale(1.02); opacity: 1; }
@@ -77,18 +68,26 @@ st.markdown(
 )
 
 
+def resolve_model_path() -> Path | None:
+    for candidate in ("decision.pkl", "model.pkl"):
+        p = Path(candidate)
+        if p.exists():
+            return p
+    return None
+
+
 @st.cache_resource
-def load_model(model_path: str = "model.pkl"):
-    path = Path(model_path)
-    if not path.exists():
-        return None
-    with open(path, "rb") as f:
-        return pickle.load(f)
+def load_model(path_str: str):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with open(path_str, "rb") as f:
+            estimator = pickle.load(f)
+    msgs = [str(w.message) for w in caught]
+    return estimator, msgs
 
 
-model = load_model("model.pkl")
+model_path = resolve_model_path()
 
-# Header
 st.markdown(
     """
     <div class="main-header">
@@ -99,18 +98,26 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-if model is None:
-    st.error("`model.pkl` was not found in the app directory. Place `model.pkl` next to `app.py` and refresh.")
+if model_path is None:
+    st.error("Neither `decision.pkl` nor `model.pkl` was found next to `app.py`.")
     st.stop()
 
-# Sidebar info & encoding controls
+try:
+    model, warn_msgs = load_model(str(model_path))
+except Exception as exc:
+    st.error(f"Failed to unpickle `{model_path.name}`: {exc}")
+    st.stop()
+
 with st.sidebar:
     st.header("Model Info")
+    st.write(f"**File:** `{model_path.name}`")
     st.write(f"**Estimator:** `{type(model).__name__}`")
-    st.write(f"**Features:** `{getattr(model, 'n_features_in_', 10)}`")
+    st.write(f"**Saved sklearn:** `{getattr(model, '_sklearn_version', 'unknown')}`")
+    for m in warn_msgs:
+        st.caption(f"⚠️ {m}")
     st.divider()
     st.subheader("Categorical Encoding")
-    st.caption("Match the exact mapping used when training `model.pkl`.")
+    st.caption("Match the exact mapping used when training.")
     education_map = {
         "Graduate": st.number_input("Graduate code", value=1, step=1),
         "Not Graduate": st.number_input("Not Graduate code", value=0, step=1),
@@ -120,7 +127,6 @@ with st.sidebar:
         "No": st.number_input("Self-Employed (No) code", value=0, step=1),
     }
 
-# Main Input Form
 with st.form("loan_form"):
     col1, col2 = st.columns(2, gap="large")
 
