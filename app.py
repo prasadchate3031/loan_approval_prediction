@@ -1,135 +1,75 @@
-import os
 import pickle
+from pathlib import Path
 import numpy as np
-import sklearn
+import pandas as pd
 import streamlit as st
-
-try:
-    import joblib
-except ImportError:  # pragma: no cover
-    joblib = None
 
 st.set_page_config(
     page_title="Loan Approval Predictor",
     page_icon="🏦",
-    layout="centered",
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
+# Custom CSS for clean cards, gradient header, and button/result animations
 st.markdown(
     """
     <style>
-        .stApp {
-            background:
-                radial-gradient(circle at 12% 18%, rgba(59, 130, 246, 0.14), transparent 38%),
-                radial-gradient(circle at 88% 82%, rgba(14, 165, 233, 0.14), transparent 42%),
-                linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%);
+        .main-header {
+            background: linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%);
+            padding: 1.75rem 2rem;
+            border-radius: 16px;
+            color: #ffffff;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15);
         }
-
-        .hero-card {
-            background: rgba(255, 255, 255, 0.92);
-            backdrop-filter: blur(10px);
-            border: 1px solid rgba(148, 163, 184, 0.25);
-            border-radius: 20px;
-            padding: 24px 28px;
-            margin-bottom: 20px;
-            box-shadow:
-                0 20px 45px -15px rgba(15, 23, 42, 0.16),
-                0 6px 16px -6px rgba(37, 99, 235, 0.12);
-            transition: transform 0.25s ease, box-shadow 0.25s ease;
-        }
-
-        .hero-card:hover {
-            transform: translateY(-2px);
-            box-shadow:
-                0 26px 55px -15px rgba(15, 23, 42, 0.20),
-                0 10px 22px -6px rgba(37, 99, 235, 0.18);
-        }
-
-        .hero-title {
-            margin: 0 0 6px 0;
-            font-size: 1.85rem;
-            font-weight: 800;
-            color: #0f172a;
-            letter-spacing: -0.02em;
-        }
-
-        .hero-sub {
+        .main-header h1 {
             margin: 0;
-            color: #475569;
-            font-size: 0.96rem;
-        }
-
-        .badge {
-            display: inline-block;
-            margin-top: 12px;
-            padding: 4px 12px;
-            border-radius: 999px;
-            font-size: 0.78rem;
-            font-weight: 600;
-            color: #1d4ed8;
-            background: #eff6ff;
-            border: 1px solid #bfdbfe;
-            box-shadow: 0 4px 10px rgba(37, 99, 235, 0.12);
-        }
-
-        div[data-testid="stForm"] {
-            background: #ffffff;
-            border: 1px solid #e2e8f0;
-            border-radius: 20px;
-            padding: 24px;
-            box-shadow:
-                0 18px 40px -16px rgba(15, 23, 42, 0.14),
-                inset 0 1px 0 rgba(255, 255, 255, 0.9);
-        }
-
-        .stButton > button,
-        div[data-testid="stFormSubmitButton"] > button {
-            width: 100%;
-            border: none;
-            border-radius: 12px;
-            padding: 0.72rem 1.2rem;
+            font-size: 2rem;
             font-weight: 700;
-            color: #ffffff !important;
-            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-            box-shadow:
-                0 12px 24px -8px rgba(37, 99, 235, 0.55),
-                0 4px 10px -4px rgba(15, 23, 42, 0.2);
-            transition: transform 0.18s ease, box-shadow 0.18s ease;
         }
-
-        .stButton > button:hover,
-        div[data-testid="stFormSubmitButton"] > button:hover {
-            transform: translateY(-1px);
-            box-shadow:
-                0 16px 30px -8px rgba(37, 99, 235, 0.68),
-                0 6px 14px -4px rgba(15, 23, 42, 0.25);
+        .main-header p {
+            margin: 0.4rem 0 0;
+            opacity: 0.9;
+            font-size: 1rem;
         }
-
-        .result-approved {
-            background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
-            color: #065f46;
-            border: 1px solid #6ee7b7;
-            border-radius: 18px;
-            padding: 20px 24px;
-            margin-top: 18px;
-            box-shadow: 0 16px 34px -12px rgba(16, 185, 129, 0.42);
-            animation: popIn 0.28s ease-out;
-        }
-
-        .result-rejected {
-            background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
-            color: #991b1b;
-            border: 1px solid #fca5a5;
-            border-radius: 18px;
-            padding: 20px 24px;
-            margin-top: 18px;
-            box-shadow: 0 16px 34px -12px rgba(239, 68, 68, 0.38);
-            animation: popIn 0.28s ease-out;
-        }
-
         @keyframes popIn {
-            from { opacity: 0; transform: translateY(8px) scale(0.99); }
-            to { opacity: 1; transform: translateY(0) scale(1); }
+            0% { transform: scale(0.94); opacity: 0; }
+            70% { transform: scale(1.02); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        @keyframes pulseGlow {
+            0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.55); }
+            70% { box-shadow: 0 0 0 14px rgba(37, 99, 235, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+        }
+        .result-card {
+            padding: 1.5rem;
+            border-radius: 14px;
+            animation: popIn 0.45s ease-out;
+            margin-top: 1rem;
+        }
+        .approved-card {
+            background: #ecfdf5;
+            border: 2px solid #10b981;
+            color: #065f46;
+        }
+        .rejected-card {
+            background: #fef2f2;
+            border: 2px solid #ef4444;
+            color: #991b1b;
+        }
+        div.stButton > button[kind="primary"] {
+            width: 100%;
+            padding: 0.75rem 1.25rem;
+            font-size: 1.05rem;
+            font-weight: 600;
+            border-radius: 10px;
+            animation: pulseGlow 2.2s infinite;
+            transition: transform 0.15s ease;
+        }
+        div.stButton > button[kind="primary"]:hover {
+            transform: translateY(-2px);
         }
     </style>
     """,
@@ -137,124 +77,144 @@ st.markdown(
 )
 
 
-def _resolve_model_path() -> str:
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    for candidate in ("decision.pkl", "decision_2.pkl"):
-        path = os.path.join(base_dir, candidate)
-        if os.path.exists(path):
-            return path
-    return os.path.join(base_dir, "decision.pkl")
-
-
 @st.cache_resource
-def load_model():
-    model_path = _resolve_model_path()
-    if not os.path.exists(model_path):
-        return None, f"Model file not found at {model_path}"
-
-    errors = []
-    try:
-        with open(model_path, "rb") as f:
-            return pickle.load(f), None
-    except Exception as exc:  # noqa: BLE001
-        errors.append(f"pickle failed: {type(exc).__name__}: {exc}")
-
-    if joblib is not None:
-        try:
-            return joblib.load(model_path), None
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"joblib failed: {type(exc).__name__}: {exc}")
-
-    return None, "\n".join(errors)
+def load_model(model_path: str = "model.pkl"):
+    path = Path(model_path)
+    if not path.exists():
+        return None
+    with open(path, "rb") as f:
+        return pickle.load(f)
 
 
-model, load_error = load_model()
+model = load_model("model.pkl")
 
+# Header
 st.markdown(
-    f"""
-    <div class="hero-card">
-        <h1 class="hero-title">Loan Approval Predictor</h1>
-        <p class="hero-sub">Interactive inference using <code>decision.pkl</code> (DecisionTreeClassifier).</p>
-        <span class="badge">Runtime scikit-learn {sklearn.__version__} • NumPy {np.__version__} • Expected 1.6.1</span>
+    """
+    <div class="main-header">
+        <h1>🏦 Loan Approval Predictor</h1>
+        <p>Decision Tree Classifier deployment · Enter applicant & asset details to estimate approval</p>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-if load_error or model is None:
-    st.error("Could not load `decision.pkl` due to a serialization/version mismatch.")
-    st.code(load_error or "Unknown load error", language="text")
-    if sklearn.__version__ != "1.6.1":
-        st.warning(
-            f"Detected `scikit-learn=={sklearn.__version__}`, but `decision.pkl` was pickled with `1.6.1`. "
-            "Streamlit Cloud ignored or cached an older dependency build."
-        )
+if model is None:
+    st.error("`model.pkl` was not found in the app directory. Place `model.pkl` next to `app.py` and refresh.")
     st.stop()
 
+# Sidebar info & encoding controls
+with st.sidebar:
+    st.header("Model Info")
+    st.write(f"**Estimator:** `{type(model).__name__}`")
+    st.write(f"**Features:** `{getattr(model, 'n_features_in_', 10)}`")
+    st.divider()
+    st.subheader("Categorical Encoding")
+    st.caption("Match the exact mapping used when training `model.pkl`.")
+    education_map = {
+        "Graduate": st.number_input("Graduate code", value=1, step=1),
+        "Not Graduate": st.number_input("Not Graduate code", value=0, step=1),
+    }
+    employed_map = {
+        "Yes": st.number_input("Self-Employed (Yes) code", value=1, step=1),
+        "No": st.number_input("Self-Employed (No) code", value=0, step=1),
+    }
+
+# Main Input Form
 with st.form("loan_form"):
-    col1, col2 = st.columns(2)
+    col1, col2 = st.columns(2, gap="large")
 
     with col1:
-        no_of_dependents = st.number_input("Number of Dependents", min_value=0, max_value=20, value=2, step=1)
-        education = st.selectbox(
-            "Education (Encoded)",
-            options=[1, 0],
-            format_func=lambda x: "Graduate (1)" if x == 1 else "Not Graduate (0)",
-        )
-        self_employed = st.selectbox(
-            "Self Employed (Encoded)",
-            options=[0, 1],
-            format_func=lambda x: "No (0)" if x == 0 else "Yes (1)",
-        )
-        income_annum = st.number_input("Annual Income", min_value=0.0, value=9600000.0, step=100000.0)
-        loan_amount = st.number_input("Loan Amount", min_value=0.0, value=29900000.0, step=100000.0)
+        st.subheader("Applicant Profile")
+        no_of_dependents = st.number_input("Dependents", min_value=0, max_value=20, value=2, step=1)
+        education_label = st.selectbox("Education", ["Graduate", "Not Graduate"])
+        self_employed_label = st.selectbox("Self Employed", ["No", "Yes"])
+        income_annum = st.number_input("Annual Income", min_value=0.0, value=8000000.0, step=100000.0)
+        loan_amount = st.number_input("Loan Amount", min_value=0.0, value=20000000.0, step=100000.0)
+        cibil_score = st.slider("CIBIL Score", min_value=300, max_value=900, value=750, step=1)
 
     with col2:
-        cibil_score = st.number_input("CIBIL Score", min_value=0, max_value=950, value=778, step=1)
-        residential_assets_value = st.number_input("Residential Assets Value", min_value=0.0, value=2400000.0, step=100000.0)
-        commercial_assets_value = st.number_input("Commercial Assets Value", min_value=0.0, value=17600000.0, step=100000.0)
-        luxury_assets_value = st.number_input("Luxury Assets Value", min_value=0.0, value=22700000.0, step=100000.0)
-        bank_asset_value = st.number_input("Bank Asset Value", min_value=0.0, value=8000000.0, step=100000.0)
+        st.subheader("Assets Valuation")
+        residential_assets_value = st.number_input(
+            "Residential Assets Value", min_value=0.0, value=5000000.0, step=100000.0
+        )
+        commercial_assets_value = st.number_input(
+            "Commercial Assets Value", min_value=0.0, value=2000000.0, step=100000.0
+        )
+        luxury_assets_value = st.number_input(
+            "Luxury Assets Value", min_value=0.0, value=1500000.0, step=100000.0
+        )
+        bank_asset_value = st.number_input(
+            "Bank Asset Value", min_value=0.0, value=3000000.0, step=100000.0
+        )
 
-    submitted = st.form_submit_button("Predict Loan Status")
+    submitted = st.form_submit_button("✨ Predict Loan Status", type="primary")
 
 if submitted:
-    features = np.array(
-        [[
-            no_of_dependents,
-            education,
-            self_employed,
-            income_annum,
-            loan_amount,
-            cibil_score,
-            residential_assets_value,
-            commercial_assets_value,
-            luxury_assets_value,
-            bank_asset_value,
-        ]],
-        dtype=np.float64,
+    feature_order = list(
+        getattr(
+            model,
+            "feature_names_in_",
+            [
+                "no_of_dependents",
+                "education",
+                "self_employed",
+                "income_annum",
+                "loan_amount",
+                "cibil_score",
+                "residential_assets_value",
+                "commercial_assets_value",
+                "luxury_assets_value",
+                "bank_asset_value",
+            ],
+        )
     )
 
-    pred_label = str(model.predict(features)[0]).strip()
-    confidence = None
-    if hasattr(model, "predict_proba"):
-        proba = model.predict_proba(features)[0]
-        confidence = round(float(np.max(proba)) * 100, 2)
+    input_row = {
+        "no_of_dependents": no_of_dependents,
+        "education": education_map[education_label],
+        "self_employed": employed_map[self_employed_label],
+        "income_annum": income_annum,
+        "loan_amount": loan_amount,
+        "cibil_score": cibil_score,
+        "residential_assets_value": residential_assets_value,
+        "commercial_assets_value": commercial_assets_value,
+        "luxury_assets_value": luxury_assets_value,
+        "bank_asset_value": bank_asset_value,
+    }
 
-    is_approved = pred_label.lower() == "approved"
-    box_class = "result-approved" if is_approved else "result-rejected"
-    conf_text = (
-        f"<div style='margin-top:4px;font-size:0.95rem;'>Leaf confidence: <b>{confidence}%</b></div>"
-        if confidence is not None
-        else ""
-    )
+    X_input = pd.DataFrame([[input_row[col] for col in feature_order]], columns=feature_order)
 
-    st.markdown(
-        f"""
-        <div class="{box_class}">
-            <div style="font-size:1.25rem;font-weight:800;">Prediction: {pred_label}</div>
-            {conf_text}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    with st.spinner("Evaluating decision tree paths..."):
+        prediction = str(model.predict(X_input)[0]).strip()
+        proba = model.predict_proba(X_input)[0] if hasattr(model, "predict_proba") else None
+
+    st.toast(f"Prediction complete: {prediction}", icon="⚡")
+
+    if prediction.lower() == "approved":
+        st.balloons()
+        st.markdown(
+            """
+            <div class="result-card approved-card">
+                <h3>✅ Loan Approved</h3>
+                <p>The decision tree model predicts this application is likely to be approved.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            """
+            <div class="result-card rejected-card">
+                <h3>❌ Loan Rejected</h3>
+                <p>The decision tree model predicts this application is likely to be rejected.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    if proba is not None and hasattr(model, "classes_"):
+        st.markdown("#### Class Confidence")
+        cols = st.columns(len(model.classes_))
+        for idx, (cls, score) in enumerate(zip(model.classes_, proba)):
+            cols[idx].metric(label=str(cls).strip(), value=f"{score * 100:.1f}%")
