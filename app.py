@@ -1,7 +1,13 @@
 import os
 import pickle
 import numpy as np
+import sklearn
 import streamlit as st
+
+try:
+    import joblib
+except ImportError:  # pragma: no cover
+    joblib = None
 
 st.set_page_config(
     page_title="Loan Approval Predictor",
@@ -131,33 +137,80 @@ st.markdown(
 )
 
 
+def _resolve_model_path() -> str:
+    base_dir = os.path.dirname(__file__)
+    for candidate in ("decision.pkl", "decision_2.pkl"):
+        path = os.path.join(base_dir, candidate)
+        if os.path.exists(path):
+            return path
+    return os.path.join(base_dir, "decision.pkl")
+
+
 @st.cache_resource
 def load_model():
-    model_path = os.path.join(os.path.dirname(__file__), "decision.pkl")
-    with open(model_path, "rb") as f:
-        return pickle.load(f)
+    model_path = _resolve_model_path()
+    if not os.path.exists(model_path):
+        return None, f"Model file not found at {model_path}"
+
+    # Try joblib first if available, then standard pickle
+    loaders = []
+    if joblib is not None:
+        loaders.append(("joblib", lambda p: joblib.load(p)))
+
+    def _pickle_load(p):
+        with open(p, "rb") as f:
+            return pickle.load(f)
+
+    loaders.append(("pickle", _pickle_load))
+
+    last_error = None
+    for name, loader in loaders:
+        try:
+            loaded = loader(model_path)
+            return loaded, None
+        except Exception as exc:  # noqa: BLE001
+            last_error = f"{name} failed: {type(exc).__name__}: {exc}"
+
+    return None, last_error
 
 
-model = load_model()
+model, load_error = load_model()
 
 st.markdown(
-    """
+    f"""
     <div class="hero-card">
         <h1 class="hero-title">Loan Approval Predictor</h1>
         <p class="hero-sub">Interactive inference using <code>decision.pkl</code> (DecisionTreeClassifier).</p>
-        <span class="badge">scikit-learn 1.6.1 • 10 Features</span>
+        <span class="badge">Runtime scikit-learn {sklearn.__version__} • NumPy {np.__version__}</span>
     </div>
     """,
     unsafe_allow_html=True,
 )
+
+if load_error or model is None:
+    st.error("Could not load `decision.pkl` due to a serialization/version mismatch.")
+    st.code(load_error or "Unknown load error", language="text")
+    st.info(
+        "Fix: Ensure `requirements.txt` pins `scikit-learn==1.6.1` and `numpy==2.1.3` (matching `_sklearn_version: 1.6.1`), "
+        "then click **Manage app -> Clear cache / Reboot app** in Streamlit Cloud."
+    )
+    st.stop()
 
 with st.form("loan_form"):
     col1, col2 = st.columns(2)
 
     with col1:
         no_of_dependents = st.number_input("Number of Dependents", min_value=0, max_value=20, value=2, step=1)
-        education = st.selectbox("Education (Encoded)", options=[1, 0], format_func=lambda x: "Graduate (1)" if x == 1 else "Not Graduate (0)")
-        self_employed = st.selectbox("Self Employed (Encoded)", options=[0, 1], format_func=lambda x: "No (0)" if x == 0 else "Yes (1)")
+        education = st.selectbox(
+            "Education (Encoded)",
+            options=[1, 0],
+            format_func=lambda x: "Graduate (1)" if x == 1 else "Not Graduate (0)",
+        )
+        self_employed = st.selectbox(
+            "Self Employed (Encoded)",
+            options=[0, 1],
+            format_func=lambda x: "No (0)" if x == 0 else "Yes (1)",
+        )
         income_annum = st.number_input("Annual Income", min_value=0.0, value=9600000.0, step=100000.0)
         loan_amount = st.number_input("Loan Amount", min_value=0.0, value=29900000.0, step=100000.0)
 
@@ -195,7 +248,11 @@ if submitted:
 
     is_approved = pred_label.lower() == "approved"
     box_class = "result-approved" if is_approved else "result-rejected"
-    conf_text = f"<div style='margin-top:4px;font-size:0.95rem;'>Leaf confidence: <b>{confidence}%</b></div>" if confidence is not None else ""
+    conf_text = (
+        f"<div style='margin-top:4px;font-size:0.95rem;'>Leaf confidence: <b>{confidence}%</b></div>"
+        if confidence is not None
+        else ""
+    )
 
     st.markdown(
         f"""
